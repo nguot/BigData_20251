@@ -1,0 +1,448 @@
+version: '2.1'
+
+services:
+  zoo1:
+    image: confluentinc/cp-zookeeper:7.3.2
+    hostname: zoo1
+    container_name: zoo1
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_SERVER_ID: 1
+      ZOOKEEPER_SERVERS: zoo1:2888:3888
+    networks:
+      - broker-kafka
+
+  kafka1:
+    image: confluentinc/cp-kafka:7.3.2
+    hostname: kafka1
+    container_name: kafka1
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka1:19092,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:9092,DOCKER://host.docker.internal:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_ZOOKEEPER_CONNECT: "zoo1:2181"
+      KAFKA_BROKER_ID: 1
+      KAFKA_LOG4J_LOGGERS: "kafka.controller=INFO,kafka.producer.async.DefaultEventHandler=INFO,state.change.logger=INFO"
+      KAFKA_AUTHORIZER_CLASS_NAME: kafka.security.authorizer.AclAuthorizer
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+      KAFKA_NUM_PARTITIONS: 4
+    depends_on:
+      - zoo1
+    networks:
+      - broker-kafka
+
+  kafka2:
+    image: confluentinc/cp-kafka:7.3.2
+    hostname: kafka2
+    container_name: kafka2
+    ports:
+      - "9093:9093"
+      - "29093:29093"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka2:19093,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:9093,DOCKER://host.docker.internal:29093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_ZOOKEEPER_CONNECT: "zoo1:2181"
+      KAFKA_BROKER_ID: 2
+      KAFKA_LOG4J_LOGGERS: "kafka.controller=INFO,kafka.producer.async.DefaultEventHandler=INFO,state.change.logger=INFO"
+      KAFKA_AUTHORIZER_CLASS_NAME: kafka.security.authorizer.AclAuthorizer
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+      KAFKA_NUM_PARTITIONS: 4
+    depends_on:
+      - zoo1
+    networks:
+      - broker-kafka
+
+  kafka3:
+    image: confluentinc/cp-kafka:7.3.2
+    hostname: kafka3
+    container_name: kafka3
+    ports:
+      - "9094:9094"
+      - "29094:29094"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka3:19094,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:9094,DOCKER://host.docker.internal:29094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_ZOOKEEPER_CONNECT: "zoo1:2181"
+      KAFKA_BROKER_ID: 3
+      KAFKA_LOG4J_LOGGERS: "kafka.controller=INFO,kafka.producer.async.DefaultEventHandler=INFO,state.change.logger=INFO"
+      KAFKA_AUTHORIZER_CLASS_NAME: kafka.security.authorizer.AclAuthorizer
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+      KAFKA_NUM_PARTITIONS: 4
+    depends_on:
+      - zoo1
+    networks:
+      - broker-kafka
+
+  kafdrop:
+    image: obsidiandynamics/kafdrop:3.27.0
+    networks:
+      - broker-kafka
+    depends_on:
+      - zoo1
+    ports:
+      - 19000:9000
+    environment:
+      KAFKA_BROKERCONNECT: kafka1:19092,kafka2:19093,kafka3:19094
+  kafka-init:
+    image: confluentinc/cp-kafka:7.3.2
+    container_name: kafka-init
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    networks:
+      - broker-kafka
+    command:
+      - bash
+      - -lc
+      - >
+        set -euxo pipefail;
+        echo "===== kafka-init start =====";
+        for i in $(seq 1 60); do
+          kafka-topics --bootstrap-server kafka1:19092 --list >/dev/null 2>&1 && break;
+          echo "Waiting Kafka... ${i}s";
+          sleep 1;
+        done;
+        echo "Creating topic real-time-stock-prices";
+        kafka-topics --bootstrap-server kafka1:19092 --create --if-not-exists --topic real-time-stock-prices --partitions 4 --replication-factor 3;
+        echo "Listing topics:";
+        kafka-topics --bootstrap-server kafka1:19092 --list;
+        echo "===== kafka-init done =====";
+
+
+
+  #  kafka-ui:
+  #    image: provectuslabs/kafka-ui:latest
+  #    container_name: kafka-ui
+  #    ports:
+  #      - "8080:8080"
+  #    environment:
+  #      KAFKA_CLUSTERS_0_NAME: local
+  #      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29093,kafka3:29094
+  #      KAFKA_CLUSTERS_0_ZOOKEEPER: zoo1:2181
+  #    networks:
+  #      - broker-kafka
+
+  spark-master:
+    image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+    container_name: spark-master
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    volumes:
+      - ./:/app/
+    command: [ "bash", "-lc", "/opt/spark/sbin/start-master.sh && tail -f /dev/null" ]
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    networks:
+      - broker-kafka
+
+  spark-submit:
+    image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+    container_name: spark-submit
+    environment:
+      INFLUXDB_BUCKET: ${INFLUXDB_BUCKET}
+      INFLUXDB_MEASUREMENT: ${INFLUXDB_MEASUREMENT}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      KAFKA_BROKERS: kafka1:19092,kafka2:19093,kafka3:19094
+
+      HOME: /tmp
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_CACHE_DIR: "1"
+      _JAVA_OPTIONS: "-Duser.home=/tmp"
+      SPARK_SUBMIT_OPTS: "-Divy.cache.dir=/tmp/.ivy2 -Divy.home=/tmp/.ivy2"
+
+    volumes:
+      - ./:/app/
+      - ./packages/postgresql-42.5.4.jar:/opt/spark/jars/postgresql-42.5.4.jar
+
+    command:
+      [
+        "bash","-lc",
+        "set -e; \
+          mkdir -p /tmp/.ivy2 /tmp/spark; \
+          export HOME=/tmp; \
+          python3 -m pip install --no-cache-dir --upgrade pip; \
+          python3 -m pip install --no-cache-dir -r /app/requirements.txt; \
+          /opt/spark/bin/spark-submit \
+            --conf spark.jars.ivy=/tmp/.ivy2 \
+            --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.7 \
+            --master spark://spark-master:7077 \
+            --executor-cores 1 \
+            --executor-memory 512m \
+            --conf spark.cores.max=1 \
+            /app/consumer/consumer.py"
+      ]
+    depends_on:
+      - spark-master
+    networks:
+      - broker-kafka
+
+
+  spark-submit2:
+    image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+    container_name: spark-batch-processing
+    environment:
+      KAFKA_BROKERS: kafka1:19092,kafka2:19093,kafka3:19094
+
+      # Mongo creds (batch write mongo cần)
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: admin
+
+      # Fix pip + ivy writing to /nonexistent
+      HOME: /tmp
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_CACHE_DIR: "1"
+      _JAVA_OPTIONS: "-Duser.home=/tmp"
+      SPARK_SUBMIT_OPTS: "-Divy.cache.dir=/tmp/.ivy2 -Divy.home=/tmp/.ivy2"
+
+    volumes:
+      - ./:/app/
+
+    command:
+      [
+        "bash","-lc",
+        "set -e; \
+          mkdir -p /tmp/.ivy2 /tmp/spark; \
+          export HOME=/tmp; \
+          python3 -m pip install --no-cache-dir --upgrade pip; \
+          python3 -m pip install --no-cache-dir -r /app/requirements.txt; \
+          while true; do \
+            echo \"===== RUN BATCH $(date -Iseconds) =====\"; \
+            /opt/spark/bin/spark-submit \
+              --conf spark.jars.ivy=/tmp/.ivy2 \
+              --packages org.mongodb.spark:mongo-spark-connector_2.12:10.5.0 \
+              --master spark://spark-master:7077 \
+              --executor-cores 1 \
+              --executor-memory 512m \
+              --conf spark.cores.max=1 \
+              /app/consumer/batch_processing.py || echo \"Batch failed\"; \
+            echo \"===== SLEEP 300s =====\"; \
+            sleep 300; \
+          done"
+      ]
+
+    depends_on:
+      - spark-master
+      - mongodb
+      - namenode
+      - datanode
+    networks:
+      - broker-kafka
+    restart: unless-stopped
+
+
+  spark-worker:
+    image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+    environment:
+      SPARK_WORKER_MEMORY: 1G
+      SPARK_WORKER_CORES: 1
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./:/app/
+    command: [ "bash", "-lc", "/opt/spark/sbin/start-worker.sh spark://spark-master:7077 && tail -f /dev/null" ]
+    depends_on:
+      - spark-master
+    networks:
+      - broker-kafka
+
+  spark-worker2:
+    image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+    environment:
+      SPARK_WORKER_MEMORY: 1G
+      SPARK_WORKER_CORES: 1
+    ports:
+      - "8082:8081"
+    volumes:
+      - ./:/app/
+    command: [ "bash", "-lc", "/opt/spark/sbin/start-worker.sh spark://spark-master:7077 && tail -f /dev/null" ]
+    depends_on:
+      - spark-master
+    networks:
+      - broker-kafka
+  # spark-worker-3:
+  #   image: spark:3.5.7-scala2.12-java11-python3-ubuntu
+  #   environment:
+  #     SPARK_WORKER_MEMORY: 1G
+  #     SPARK_WORKER_CORES: 1
+  #   volumes:
+  #     - ./:/app/
+  #   command: [ "bash", "-lc", "/opt/spark/sbin/start-worker.sh spark://spark-master:7077 && tail -f /dev/null" ]
+  #   depends_on:
+  #     - spark-master
+  #   networks:
+  #     - broker-kafka
+
+
+
+  namenode:
+    image: apache/hadoop:3
+    hostname: namenode
+    command: [ "hdfs", "namenode" ]
+    depends_on:
+      - resourcemanager
+      - nodemanager
+    ports:
+      - 9870:9870
+    env_file:
+      - ./config-hadoop
+    environment:
+      ENSURE_NAMENODE_DIR: "/tmp/hadoop-root/dfs/name"
+    networks:
+      - broker-kafka
+    volumes:
+      - hadoop:/home/
+    restart: on-failure
+
+  datanode:
+    image: apache/hadoop:3
+    command: [ "hdfs", "datanode" ]
+    depends_on:
+      - namenode
+    env_file:
+      - ./config-hadoop
+    networks:
+      - broker-kafka
+    volumes:
+      - hadoop:/home/
+    restart: on-failure
+
+  resourcemanager:
+    image: apache/hadoop:3
+    hostname: resourcemanager
+    command: [ "yarn", "resourcemanager" ]
+    ports:
+      - 8088:8088
+    env_file:
+      - ./config-hadoop
+    volumes:
+      - ./test.sh:/opt/test.sh
+    networks:
+      - broker-kafka
+    restart: on-failure
+
+  nodemanager:
+    image: apache/hadoop:3
+    hostname: nodemanager
+    command: [ "yarn", "nodemanager" ]
+    env_file:
+      - ./config-hadoop
+    networks:
+      - broker-kafka
+    volumes:
+      - hadoop:/home/
+    restart: on-failure
+
+  # influxdb:
+  #   image: influxdb:2.5.1
+  #   container_name: influxdb
+  #   restart: always
+  #   ports:
+  #     - 8086:8086
+  #   volumes:
+  #     - .\influxdb:/bitnami/influxdb
+  #   environment:
+  #     INFLUXDB_ADMIN_USER_PASSWORD: ${INFLUXDB_ADMIN_USER_PASSWORD}
+  #     INFLUXDB_USER: ${INFLUXDB_USER}
+  #     INFLUXDB_USER_PASSWORD: ${INFLUXDB_USER_PASSWORD}
+  #     INFLUXDB_ADMIN_USER_TOKEN: ${INFLUX_TOKEN}
+
+  #     INFLUXDB_DB: ${INFLUXDB_DB}   # the database to be created on first startup
+  #     INFLUXDB_HTTP_AUTH_ENABLED: true  # enable http auth
+  #     INFLUX_TOKEN: ${INFLUX_TOKEN}
+  #     INFLUXDB_BUCKET: ${INFLUXDB_BUCKET}
+  #     INFLUX_ORG: ${INFLUX_ORG}
+  #     INFLUXDB_MEASUREMENT: ${INFLUXDB_MEASUREMENT}
+  #   networks:
+  #     - broker-kafka
+  influxdb:
+    image: influxdb:2.5.1
+    container_name: influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUXDB_USER}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUXDB_USER_PASSWORD}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUX_ORG}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUXDB_BUCKET}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN}
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
+    networks:
+      - broker-kafka
+
+  grafana:
+    image: grafana/grafana-oss:8.4.3
+    environment:
+      - GF_INSTALL_PLUGINS=grafana-mongodb-datasource
+    volumes:
+      - grafana-storage:/var/lib/grafana:rw
+    depends_on:
+      - influxdb
+      - mongodb
+    ports:
+      - 3000:3000
+    networks:
+      - broker-kafka
+
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    ports:
+      - "27018:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: admin
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - broker-kafka
+  stock-producer:
+    image: python:3.10-slim
+    container_name: stock-producer
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      KAFKA_BROKERS: kafka1:19092,kafka2:19093,kafka3:19094
+      STOCK_SYMBOLS: AAPL,TSLA,MSFT
+      STOCK_PRICE_KAFKA_TOPIC: real-time-stock-prices
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      - kafka-init
+      - kafka1
+      - kafka2
+      - kafka3
+    networks:
+      - broker-kafka
+    command: >
+      sh -lc "
+        pip install --no-cache-dir -r requirements.txt &&
+        python -u -m producer.producer
+      "
+    restart: unless-stopped
+
+volumes:
+  grafana-storage:
+  hadoop:
+  mongodb-data:
+  influxdb_data:
+  influxdb_config:
+
+
+networks:
+  broker-kafka:
+    driver: bridge

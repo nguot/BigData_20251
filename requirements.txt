@@ -1,0 +1,10 @@
+confluent-kafka
+python-dotenv
+yfinance
+findspark
+psycopg2-binary
+influxdb_client
+PyHDFS
+py4j
+py4j
+websocket-client
