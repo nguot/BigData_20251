@@ -15,37 +15,17 @@ This project focuses on the real-time processing and analysis of stock market da
 ## System Architecture
 The system uses a lambda architecture model, integrating both batch and stream processing for comprehensive data analysis. The architecture details can be found in the project report.
 
-![lambda architecture model](assets/system_architecture.png)
-
 ## Installation and Setup
 Clone project source code:
 
 ```
-git clone https://github.com/datphamvn/big-data-stock-analysis.git
+git clone <THIS_REPO_LINK>
 ```
 
-Set up and change config (if necessary) at `config-hadoop` and `.env`
 ## Usage
 To initialize and execute components in the Docker environment, use commands:
 ```
 docker-compose --env-file ../.\.env up -d --remove-orphans --build
 ```
-
-
-Launch producer
-```
-cd producer
-python producer.py
-```
-
-The interface visualized through Grafana is displayed at:
-`http://localhost:3000/`
-
-## Contributors
-- 20210158	Phạm Vũ Tuấn Đạt
-- 20215472	Trần Cao Sơn
-- 20215401	Trần Quang Khải
-- 20210329	Hoàng Nghĩa Hiệp
-- 20210784	Nguyễn Phúc Thắng
 
 

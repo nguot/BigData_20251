@@ -92,7 +92,7 @@ load_dotenv()
 # ========== Kafka helpers ==========
 def delivery_report(err, msg):
     if err:
-        print("❌ Delivery failed:", err)
+        print(" Delivery failed:", err)
 
 def send_to_kafka(producer, topic, key, message):
     producer.produce(
@@ -101,7 +101,7 @@ def send_to_kafka(producer, topic, key, message):
         value=json.dumps(message).encode("utf-8"),
         callback=delivery_report
     )
-    producer.poll(0)   # ❗ không flush mỗi message
+    producer.poll(0)   # không flush mỗi message
 
 # ========== Symbol normalize ==========
 def normalize_binance_symbol(s: str) -> str:
@@ -127,15 +127,15 @@ def retrieve_real_time_data(producer, symbols, kafka_topic):
     if not symbol_list:
         raise RuntimeError("No symbols provided")
 
-    # 🔥 DÙNG KLINE 1 PHÚT (GIỐNG YFINANCE)
+    # DÙNG KLINE 1 PHÚT (GIỐNG YFINANCE)
     streams = "/".join([f"{s}@kline_1m" for s in symbol_list])
     socket_url = f"wss://stream.binance.com:9443/stream?streams={streams}"
 
     websocket.enableTrace(True)
 
     def on_open(ws):
-        print("✅ Connected to Binance WebSocket")
-        print("🔗 WS URL:", socket_url)
+        print("Connected to Binance WebSocket")
+        print("WS URL:", socket_url)
 
     def on_message(ws, message):
         """
@@ -161,7 +161,7 @@ def retrieve_real_time_data(producer, symbols, kafka_topic):
             payload = wrapper["data"]
             k = payload["k"]
 
-            # ❗ chỉ lấy khi nến ĐÃ ĐÓNG (1 phút xong)
+            #  chỉ lấy khi nến ĐÃ ĐÓNG (1 phút xong)
             if not k["x"]:
                 return
 
@@ -169,19 +169,26 @@ def retrieve_real_time_data(producer, symbols, kafka_topic):
             base = symbol.replace("USDT", "")
 
             legacy_data = {
-                # 🔥 GIỮ NGUYÊN FORMAT CŨ
+                #  GIỮ NGUYÊN FORMAT CŨ
                 "stock": f"{base}-USD",
+
+                # dùng start time của candle
                 "date": datetime.fromtimestamp(k["t"] / 1000).isoformat(),
+
+                # OHLC
                 "open": float(k["o"]),
                 "high": float(k["h"]),
                 "low": float(k["l"]),
                 "close": float(k["c"]),
-                "volume": float(k["v"]),
-            }
+
+                # VOLUME THẬT
+                "volume": float(k["v"]),          # base volume (BTC)
+                "quoteVolume": float(k["q"]),      # quote volume (USD)
+                "tradeCount": int(k["n"]),         # số lệnh khớp
+                }
 
             # DEBUG
             print(
-                "📥",
                 legacy_data["stock"],
                 legacy_data["close"],
                 legacy_data["date"]
@@ -195,10 +202,10 @@ def retrieve_real_time_data(producer, symbols, kafka_topic):
             )
 
         except Exception as e:
-            print("❌ on_message error:", e)
+            print(" on_message error:", e)
 
     def on_error(ws, error):
-        print("❌ WS error:", error)
+        print(" WS error:", error)
 
     def on_close(ws, close_status_code, close_msg):
         print("🔌 WS closed:", close_status_code, close_msg)
@@ -219,5 +226,7 @@ def retrieve_real_time_data(producer, symbols, kafka_topic):
                 ping_timeout=10
             )
         except Exception as e:
-            print("🔁 Reconnecting WS...", e)
+            print("Reconnecting WS...", e)
             time.sleep(5)
+
+

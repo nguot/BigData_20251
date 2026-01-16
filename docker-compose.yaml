@@ -387,16 +387,18 @@ services:
   grafana:
     image: grafana/grafana-oss:8.4.3
     environment:
-      - GF_INSTALL_PLUGINS=grafana-mongodb-datasource
+      - GF_INSTALL_PLUGINS=marcusolsson-json-datasource
     volumes:
-      - grafana-storage:/var/lib/grafana:rw
+      - grafana-storage:/var/lib/grafana
     depends_on:
       - influxdb
       - mongodb
+      - batch-api
     ports:
       - 3000:3000
     networks:
       - broker-kafka
+
 
   mongodb:
     image: mongo:latest
@@ -434,6 +436,26 @@ services:
         python -u -m producer.producer
       "
     restart: unless-stopped
+
+  batch-api:
+    image: python:3.10-slim
+    container_name: batch-api
+    working_dir: /app
+    volumes:
+      - ./:/app
+    command: >
+      sh -lc "
+        pip install --no-cache-dir -r requirements.txt &&
+        cd api &&
+        uvicorn main:app --host 0.0.0.0 --port 8000
+      "
+    depends_on:
+      - mongodb
+    ports:
+      - "8000:8000"
+    networks:
+      - broker-kafka
+
 
 volumes:
   grafana-storage:

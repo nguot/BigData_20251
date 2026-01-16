@@ -26,7 +26,7 @@ spark = (
 spark.sparkContext.setLogLevel("WARN")
 
 # =========================
-# Schema (GIỮ nguyên)
+# Schema 
 # =========================
 schema = StructType([
     StructField("stock", StringType(), True),
@@ -77,12 +77,19 @@ df = df.coalesce(64)
 # Remove duplicates + sort
 # =========================
 df = df.dropDuplicates(["stock", "date", "open", "high", "low", "close", "volume"])
-df = df.orderBy("stock", "date")
+df = df.orderBy("stock", "date") 
+
 
 # =========================
 # Basic Statistics per stock
 # =========================
-basic_stats = df.groupBy("stock").agg(
+df2 = (
+    df
+    .withColumn("day", F.to_date("date"))
+    .withColumn("minute_ts", F.date_trunc("minute", F.col("date")))  # timestamp đã cắt phút
+)
+
+basic_stats = df2.groupBy("stock", "day").agg(
     F.mean("open").alias("avg_open"),
     F.mean("high").alias("avg_high"),
     F.mean("low").alias("avg_low"),
@@ -90,8 +97,23 @@ basic_stats = df.groupBy("stock").agg(
     F.mean("volume").alias("avg_volume"),
     F.stddev("close").alias("std_dev_close"),
     F.max("high").alias("historical_high"),
-    F.min("low").alias("historical_low")
+    F.min("low").alias("historical_low"),
+
+    # lấy min/max phút dưới dạng timestamp trước
+    F.min("minute_ts").alias("_from_minute_ts"),
+    F.max("minute_ts").alias("_to_minute_ts"),
+
 )
+
+# convert timestamp -> "HH:mm"
+basic_stats = (
+    basic_stats
+    .withColumn("from_minute", F.date_format(F.col("_from_minute_ts"), "HH:mm"))
+    .withColumn("to_minute", F.date_format(F.col("_to_minute_ts"), "HH:mm"))
+    .drop("_from_minute_ts", "_to_minute_ts")
+)
+
+
 
 # =========================
 # Daily return + moving avg

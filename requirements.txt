@@ -6,5 +6,8 @@ psycopg2-binary
 influxdb_client
 PyHDFS
 py4j
-py4j
 websocket-client
+
+fastapi
+uvicorn
+pymongo
